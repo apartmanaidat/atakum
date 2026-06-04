@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Yıllık Rapor</title>
+<link rel="stylesheet" href="../css/style.css">
+<style>
+@page { size: A4 landscape; margin: 8mm; }
+@page :first { size: A4 landscape; margin: 8mm; }
+@media print {
+  .topbar,.no-print{display:none!important;}
+  .container{padding:0;max-width:100%;}
+  .sakin-card{page-break-inside:avoid;margin-bottom:20px;}
+  body{font-size:10px;}
+  .ozet-card { page-break-after: always; }
+  .ozet-table th, .ozet-table td { padding: 4px 5px; font-size:10px; }
+  .kasa-card { page-break-inside: avoid; }
+}
+.sakin-card{background:#fff;border-radius:12px;padding:14px;margin-bottom:14px;box-shadow:0 2px 8px rgba(0,0,0,.07);}
+.sakin-header{background:#1f2937;color:#fff;padding:8px 12px;border-radius:8px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;}
+.sakin-header .name{font-weight:800;font-size:14px;}
+.sakin-header .daire{font-size:12px;opacity:.8;}
+.ay-table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:6px;}
+.ay-table th{background:#374151;color:#fff;padding:6px 8px;text-align:center;}
+.ay-table td{padding:5px 8px;text-align:center;border-bottom:1px solid #f3f4f6;}
+.ay-table tr:nth-child(even){background:#f9fafb;}
+.ay-table .toplam-row{background:#e5e7eb;font-weight:800;}
+.borc-row{background:#fee2e2!important;color:#dc2626;font-weight:800;}
+.odendi-row{background:#d1fae5!important;}
+.toplam-borc{text-align:right;font-weight:800;font-size:13px;margin-top:4px;padding:6px 8px;border-radius:6px;}
+.toplam-borc.red{background:#fee2e2;color:#dc2626;}
+.toplam-borc.green{background:#d1fae5;color:#059669;}
+
+.kasa-card{background:linear-gradient(135deg,#1a56db,#1e40af);color:#fff;border-radius:12px;padding:16px;margin-bottom:14px;}
+.kasa-card .title{font-size:16px;font-weight:800;margin-bottom:12px;}
+.kasa-row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.2);font-size:13px;}
+.kasa-row:last-child{border-bottom:none;font-weight:800;font-size:15px;margin-top:6px;}
+.kasa-row .val{font-weight:700;}
+
+.ozet-card{background:#fff;border-radius:12px;padding:14px;margin-bottom:14px;box-shadow:0 2px 8px rgba(0,0,0,.07);}
+.ozet-table{width:100%;border-collapse:collapse;font-size:12px;}
+.ozet-table th{background:#374151;color:#fff;padding:6px 8px;text-align:left;}
+.ozet-table td{padding:5px 8px;border-bottom:1px solid #f3f4f6;}
+.ozet-table tr:nth-child(even){background:#f9fafb;}
+
+.ay-adi{font-weight:600;}
+.sifir{color:#9ca3af;}
+.borc-val{color:#dc2626;font-weight:700;}
+.odendi-val{color:#059669;font-weight:700;}
+</style>
+</head>
+<body>
+<div class="topbar no-print">
+  <div class="topbar-left">
+    <a href="panel.html" class="back-btn">← Geri</a>
+    <h1>📊 Yıllık Rapor</h1>
+  </div>
+  <button class="btn-logout" onclick="logout()">Çıkış</button>
+</div>
+
+<div class="container">
+  <!-- Yıl Seçimi -->
+  <div class="card no-print">
+    <div class="card-title">📅 Rapor Yılı Seç</div>
+    <div class="flex gap-1 items-center">
+      <select id="yilSec" class="form-control flex-1" onchange="loadRapor()">
+      </select>
+      <button class="btn btn-secondary no-print" onclick="window.print()">🖨️ Yazdır</button>
+    </div>
+  </div>
+
+  <div id="raporDiv"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="../js/db.js"></script>
+<script>
+requireAdmin();
+
+const AYLAR = ['','OCAK','ŞUBAT','MART','NİSAN','MAYIS','HAZİRAN','TEMMUZ','AĞUSTOS','EYLÜL','EKİM','KASIM','ARALIK'];
+
+// Yıl seçeneklerini doldur
+function doldurYillar() {
+  const ayar = getAyarlar();
+  const simdi = new Date().getFullYear();
+  const sel = document.getElementById('yilSec');
+  for (let y = ayar.basYil; y <= simdi + 1; y++) {
+    const o = document.createElement('option');
+    o.value = y;
+    o.textContent = y + ' Yılı';
+    if (y === simdi) o.selected = true;
+    sel.appendChild(o);
+  }
+}
+
+function loadRapor() {
+  const yil = parseInt(document.getElementById('yilSec').value);
+  const sakinler = DB.find('users', u => u.rol === 'sakin').sort((a,b) => a.daire_no - b.daire_no);
+  const ayar = getAyarlar();
+  const simdi = new Date();
+  const simdiYil = simdi.getFullYear();
+  const simdiAy  = simdi.getMonth() + 1;
+
+  let html = '';
+
+  // ── ÖZET TABLO (tüm sakinler) ──
+  html += `<div class="ozet-card">
+    <div class="card-title">👥 ${yil} Yılı Sakin Özeti</div>
+    <div style="overflow-x:auto">
+    <table class="ozet-table">
+      <thead><tr>
+        <th>Daire</th><th>Ad Soyad</th>
+        ${AYLAR.slice(1).map(a=>`<th style="font-size:10px">${a.substring(0,3)}</th>`).join('')}
+        <th>Aidat</th><th>Ödenen</th><th>Kalan</th>
+      </tr></thead>
+      <tbody>`;
+
+  let genTopAidat = 0, genTopOdenen = 0;
+
+  sakinler.forEach(s => {
+    html += `<tr><td><b>${s.daire_no}</b></td><td style="white-space:nowrap;font-size:11px">${s.ad_soyad}</td>`;
+    let satTopAidat = 0, satTopOdenen = 0;
+
+    for (let ay = 1; ay <= 12; ay++) {
+      // Bu ay tarife döneminde mi?
+      const tarihGeciyor = yil < ayar.basYil || (yil === ayar.basYil && ay < ayar.basAy);
+      const gelecek = yil > simdiYil || (yil === simdiYil && ay > simdiAy);
+
+      if (tarihGeciyor) {
+        html += `<td class="sifir">-</td>`;
+        continue;
+      }
+
+      const tarife = getTarife(yil, ay);
+      const kayit  = DB.findOne('aidatlar', a => a.user_id == s.id && a.yil == yil && a.ay == ay);
+      const odenen = kayit ? (kayit.odenen || 0) : 0;
+      const kalan  = tarife - odenen;
+
+      if (gelecek) {
+        // Gelecek ay — sadece peşin ödeme varsa göster
+        if (odenen > 0) {
+          satTopAidat  += tarife;
+          satTopOdenen += odenen;
+          if (kalan <= 0) {
+            html += `<td style="color:#059669;font-weight:700;font-size:11px">₺${odenen.toFixed(0)}</td>`;
+          } else {
+            html += `<td style="color:#d97706;font-weight:700;font-size:11px">₺${odenen.toFixed(0)}*</td>`;
+          }
+        } else {
+          html += `<td class="sifir" style="font-size:9px">—</td>`;
+        }
+        continue;
+      }
+
+      satTopAidat  += tarife;
+      satTopOdenen += odenen;
+
+      if (kalan <= 0) {
+        html += `<td style="color:#059669;font-weight:700;font-size:11px">₺${odenen.toFixed(0)}</td>`;
+      } else if (odenen > 0) {
+        html += `<td style="color:#d97706;font-weight:700;font-size:11px">₺${odenen.toFixed(0)}*</td>`;
+      } else {
+        html += `<td style="color:#dc2626;font-weight:700;font-size:11px">₺0</td>`;
+      }
+    }
+
+    const satKalan = satTopAidat - satTopOdenen;
+    genTopAidat  += satTopAidat;
+    genTopOdenen += satTopOdenen;
+
+    html += `<td>₺${satTopAidat.toFixed(0)}</td>
+      <td class="odendi-val">₺${satTopOdenen.toFixed(0)}</td>
+      <td class="${satKalan>0?'borc-val':'odendi-val'}">₺${satKalan.toFixed(0)}</td>
+    </tr>`;
+  });
+
+  const genKalan = genTopAidat - genTopOdenen;
+  html += `<tr style="background:#e5e7eb;font-weight:800">
+    <td colspan="2">TOPLAM</td>
+    <td colspan="12"></td>
+    <td>₺${genTopAidat.toFixed(0)}</td>
+    <td class="odendi-val">₺${genTopOdenen.toFixed(0)}</td>
+    <td class="${genKalan>0?'borc-val':'odendi-val'}">₺${genKalan.toFixed(0)}</td>
+  </tr>`;
+  html += `</tbody></table></div></div>`;
+
+  // ── KASA RAPORU ──
+  const gelirler = DB.find('gelirler').filter(g => g.tarih && g.tarih.startsWith(yil+''));
+  const giderler = DB.find('giderler').filter(g => g.tarih && g.tarih.startsWith(yil+''));
+  let topGelir = 0, topGider = 0;
+  gelirler.forEach(g => topGelir += g.tutar);
+  giderler.forEach(g => topGider += g.tutar);
+  const netKasa = topGelir + genTopOdenen - topGider;
+
+  html += `<div class="kasa-card">
+    <div class="title">🏦 ${yil} Yılı Kasa Durumu</div>
+    <div class="kasa-row"><span>💰 Gelirler (Kira vb.):</span><span class="val">₺${topGelir.toFixed(2)}</span></div>
+    <div class="kasa-row"><span>📄 Aidat Tahsilatı:</span><span class="val">₺${genTopOdenen.toFixed(2)}</span></div>
+    <div class="kasa-row"><span>🔧 Giderler:</span><span class="val" style="color:#fca5a5">₺${topGider.toFixed(2)}</span></div>
+    <div class="kasa-row"><span>💵 Net Kasa:</span><span class="val" style="font-size:18px;color:${netKasa>=0?'#6ee7b7':'#fca5a5'}">₺${netKasa.toFixed(2)}</span></div>
+  </div>`;
+
+  // Ay ay gelir/gider tablosu
+  html += `<div class="ozet-card">
+    <div class="card-title">📋 ${yil} Yılı Aylık Gelir / Gider</div>
+    <div style="overflow-x:auto">
+    <table class="ay-table">
+      <thead><tr>
+        <th>Ay</th><th>Aidat Tahsilatı</th><th>Diğer Gelirler</th><th>Toplam Gelir</th><th>Giderler</th><th>Net</th>
+      </tr></thead>
+      <tbody>`;
+
+  let ayTopGelir=0,ayTopAidat=0,ayTopGider=0;
+  for (let ay = 1; ay <= 12; ay++) {
+    // Bu ayın aidat tahsilatı
+    let ayAidat = 0;
+    sakinler.forEach(s => {
+      const kayit = DB.findOne('aidatlar', a => a.user_id==s.id && a.yil==yil && a.ay==ay);
+      if (kayit) ayAidat += (kayit.odenen || 0);
+    });
+
+    // Bu ayın diğer gelirleri
+    const ayGelir = gelirler
+      .filter(g => { const d=new Date(g.tarih); return d.getMonth()+1===ay; })
+      .reduce((s,g)=>s+g.tutar,0);
+
+    // Bu ayın giderleri
+    const ayGider = giderler
+      .filter(g => { const d=new Date(g.tarih); return d.getMonth()+1===ay; })
+      .reduce((s,g)=>s+g.tutar,0);
+
+    const topGelirAy = ayAidat + ayGelir;
+    const net = topGelirAy - ayGider;
+    ayTopAidat+=ayAidat; ayTopGelir+=ayGelir; ayTopGider+=ayGider;
+
+    html += `<tr>
+      <td class="ay-adi">${AYLAR[ay]}</td>
+      <td class="${ayAidat>0?'odendi-val':'sifir'}">₺${ayAidat.toFixed(0)}</td>
+      <td class="${ayGelir>0?'odendi-val':'sifir'}">₺${ayGelir.toFixed(0)}</td>
+      <td style="font-weight:700">₺${topGelirAy.toFixed(0)}</td>
+      <td class="${ayGider>0?'borc-val':'sifir'}">₺${ayGider.toFixed(0)}</td>
+      <td class="${net>=0?'odendi-val':'borc-val'}">₺${net.toFixed(0)}</td>
+    </tr>`;
+  }
+  html += `<tr class="toplam-row">
+    <td>TOPLAM</td>
+    <td>₺${ayTopAidat.toFixed(0)}</td>
+    <td>₺${ayTopGelir.toFixed(0)}</td>
+    <td>₺${(ayTopAidat+ayTopGelir).toFixed(0)}</td>
+    <td>₺${ayTopGider.toFixed(0)}</td>
+    <td class="${(ayTopAidat+ayTopGelir-ayTopGider)>=0?'odendi-val':'borc-val'}">₺${(ayTopAidat+ayTopGelir-ayTopGider).toFixed(0)}</td>
+  </tr>`;
+  html += `</tbody></table></div></div>`;
+
+  // ── HER SAKİN DETAY (Excel formatı) ──
+  html += `<div class="card-title" style="margin-top:16px">👤 Sakin Detayları — ${yil}</div>`;
+
+  sakinler.forEach(s => {
+    let satTopAidat=0, satTopOdenen=0;
+    let satirlar = '';
+
+    for (let ay = 1; ay <= 12; ay++) {
+      const tarihGeciyor = yil < ayar.basYil || (yil === ayar.basYil && ay < ayar.basAy);
+      const gelecek = yil > simdiYil || (yil === simdiYil && ay > simdiAy);
+      if (tarihGeciyor || gelecek) continue;
+
+      const tarife = getTarife(yil, ay);
+      const kayit  = DB.findOne('aidatlar', a => a.user_id==s.id && a.yil==yil && a.ay==ay);
+      const odenen = kayit ? (kayit.odenen||0) : 0;
+      const kalan  = tarife - odenen;
+      satTopAidat  += tarife;
+      satTopOdenen += odenen;
+
+      const rowCls = kalan<=0 ? 'odendi-row' : kalan<tarife ? '' : 'borc-row';
+      const tarihStr = kayit && kayit.tarih ? kayit.tarih.substring(0,10) : '-';
+      satirlar += `<tr class="${rowCls}">
+        <td>${ay}</td>
+        <td class="ay-adi">${AYLAR[ay]}</td>
+        <td>₺${tarife.toFixed(0)}</td>
+        <td class="${odenen>0?'odendi-val':'sifir'}">₺${odenen.toFixed(0)}</td>
+        <td class="${kalan>0?'borc-val':'sifir'}">₺${kalan.toFixed(0)}</td>
+        <td style="font-size:10px;color:#9ca3af">${tarihStr}</td>
+      </tr>`;
+    }
+
+    const satKalan = satTopAidat - satTopOdenen;
+    if (satTopAidat === 0) return; // dönem yoksa gösterme
+
+    html += `<div class="sakin-card">
+      <div class="sakin-header">
+        <span class="name">Sn. ${s.ad_soyad}</span>
+        <span class="daire">Daire ${s.daire_no} &nbsp;|&nbsp; ${yil} Yılı</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table class="ay-table">
+        <thead><tr>
+          <th>#</th><th>Ay</th><th>Aidat Bedeli</th><th>Ödenen</th><th>Kalan Borç</th><th>Ödeme Tarihi</th>
+        </tr></thead>
+        <tbody>
+          ${satirlar}
+          <tr class="toplam-row">
+            <td colspan="2">TOPLAM</td>
+            <td>₺${satTopAidat.toFixed(0)}</td>
+            <td class="odendi-val">₺${satTopOdenen.toFixed(0)}</td>
+            <td class="${satKalan>0?'borc-val':'odendi-val'}">₺${satKalan.toFixed(0)}</td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+      <div class="toplam-borc ${satKalan>0?'red':'green'}">
+        TOPLAM BORÇ: ₺${satKalan.toFixed(2)}
+      </div>
+    </div>`;
+  });
+
+  document.getElementById('raporDiv').innerHTML = html;
+}
+
+doldurYillar();
+loadRapor();
+</script>
+</body>
+</html>
